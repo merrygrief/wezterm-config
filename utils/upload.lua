@@ -79,6 +79,7 @@ function M.run(window, pane)
 
    local upload_pane = upload_pane_or_error
    local emitted_lines = 0
+   local live_tail = nil
    local finished = false
 
    local function write_mirrored(text)
@@ -105,6 +106,10 @@ function M.run(window, pane)
       end)
 
       if not read_ok then
+         if live_tail then
+            inject_output('\r\n')
+         end
+
          show_message('Upload process ended before reporting completion.')
          finished = true
          pcall(function()
@@ -139,12 +144,29 @@ function M.run(window, pane)
          or math.max(visible_count - 1, 0)
 
       for index = emitted_lines + 1, complete_count do
-         if not write_mirrored(lines[index] .. '\r\n') then
+         -- Overwrite the live tail line in place before committing it.
+         local prefix = live_tail and '\r\27[K' or ''
+         live_tail = nil
+
+         if not write_mirrored(prefix .. lines[index] .. '\r\n') then
             return
          end
       end
 
       emitted_lines = math.max(emitted_lines, complete_count)
+
+      -- The last line may still be rewritten with \r (scp progress), so draw
+      -- it live and keep repainting it until a following line commits it.
+      local tail = not marker_index and visible_count > complete_count
+         and lines[visible_count] or nil
+
+      if tail and tail ~= live_tail then
+         if not write_mirrored('\r\27[K' .. tail) then
+            return
+         end
+
+         live_tail = tail
+      end
 
       if marker_index then
          finished = true
