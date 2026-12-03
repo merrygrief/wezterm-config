@@ -19,10 +19,10 @@ function M.run(window, pane)
       end)
    end
 
-   local function show_message(message)
+   local function show_message(message, no_newline)
       local safe_message = sanitize_output(message)
       wezterm.log_info('[Upload] ' .. safe_message)
-      inject_output('[Upload] ' .. safe_message .. '\r\n')
+      inject_output('[Upload] ' .. safe_message .. (no_newline and '' or '\r\n'))
    end
 
    local info = pane:get_foreground_process_info()
@@ -110,10 +110,10 @@ function M.run(window, pane)
             inject_output('\r\n')
          end
 
-         show_message('Upload process ended before reporting completion.')
+         show_message('Upload process ended before reporting completion.', true)
          finished = true
          pcall(function()
-            pane:send_text('\x03')
+            pane:send_text('\x15\r')
          end)
          return
       end
@@ -148,7 +148,11 @@ function M.run(window, pane)
          local prefix = live_tail and '\r\27[K' or ''
          live_tail = nil
 
-         if not write_mirrored(prefix .. lines[index] .. '\r\n') then
+         -- The final newline comes from the Enter that redraws the shell prompt.
+         local suffix = (marker_index and index == complete_count)
+            and '' or '\r\n'
+
+         if not write_mirrored(prefix .. lines[index] .. suffix) then
             return
          end
       end
@@ -171,7 +175,7 @@ function M.run(window, pane)
       if marker_index then
          finished = true
          pcall(function()
-            pane:send_text('\x03')
+            pane:send_text('\x15\r')
          end)
          return
       end
