@@ -132,11 +132,19 @@ Check the pane PID and the SSH process tree.
             '(?:"(?<target>[^"]+@[^"]+)"|(?<!\S)(?<target>[^\s"]+@[^\s"]+))'
         )
 
-        if (-not $targetMatch.Success) {
-            throw "Cannot parse user@host from SSH command line: $commandLine"
+        if ($targetMatch.Success) {
+            $HostTarget = $targetMatch.Groups['target'].Value
+        } else {
+            # Existing WezTerm sessions may use ssh.exe [-p port] -l user host.
+            $loginMatch = [regex]::Match(
+                $commandLine,
+                '(?:^|\s)-l\s+"?(?<login>[\w.-]+)"?\s+(?:-p\s+"?\d+"?\s+)?"?(?<server>[\w][\w.-]*)"?\s*$'
+            )
+            if (-not $loginMatch.Success) {
+                throw 'Cannot identify SSH destination. Expected user@host or -l user host.'
+            }
+            $HostTarget = $loginMatch.Groups['login'].Value + '@' + $loginMatch.Groups['server'].Value
         }
-
-        $HostTarget = $targetMatch.Groups['target'].Value
 
         # Parse the SSH port if -p was specified.
         $portMatch = [regex]::Match(
@@ -150,20 +158,28 @@ Check the pane PID and the SSH process tree.
 
         Write-Step "Detected SSH PID: $($sshProcess.ProcessId)"
 
-        # The pane's TCP client port uniquely identifies its session in the
-        # remote SSH_CONNECTION environment variable.
-        $tcpConn = Get-NetTCPConnection `
-            -OwningProcess ([int]$sshProcess.ProcessId) `
-            -State Established `
-            -ErrorAction SilentlyContinue |
-            Where-Object { $_.RemotePort -eq $RemotePort } |
-            Select-Object -First 1
-
-        if (-not $tcpConn) {
-            throw "Cannot determine the TCP port of the pane's SSH connection for PID $($sshProcess.ProcessId)."
+        if ([string]::IsNullOrWhiteSpace($RemoteDir)) {
+            # Avoid loading the NetTCPIP CIM module on the common path.
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            $pattern = '^\s*TCP\s+\S+:(\d+)\s+\S+:' + $RemotePort + '\s+ESTABLISHED\s+' + $sshProcess.ProcessId + '\s*$'
+            $ports = @()
+            try {
+                $ports = @(foreach ($line in (& "$env:SystemRoot\System32\netstat.exe" -ano)) {
+                    if ($line -match $pattern) { [int]$Matches[1] }
+                })
+            } catch { $ports = @() }
+            if ($ports.Count -eq 0) {
+                Write-Step 'Retrying local port lookup with Get-NetTCPConnection ...'
+                $ports = @(Get-NetTCPConnection -OwningProcess $sshProcess.ProcessId `
+                    -State Established -RemotePort $RemotePort -ErrorAction SilentlyContinue |
+                    Select-Object -ExpandProperty LocalPort)
+            }
+            if ($ports.Count -ne 1) {
+                throw "Cannot uniquely identify the SSH connection for PID $($sshProcess.ProcessId)."
+            }
+            $sshLocalPort = $ports[0]
+            Write-Step "Local port lookup: $($timer.ElapsedMilliseconds) ms"
         }
-
-        $sshLocalPort = $tcpConn.LocalPort
     }
 
     if ([string]::IsNullOrWhiteSpace($RemoteDir)) {
@@ -240,25 +256,9 @@ done
     Write-Step "Remote port: $RemotePort"
     Write-Step "Upload destination directory: $RemoteDir"
 
-    # Create the remote destination directory.
-    Write-Step "Connecting to the server and checking the destination ..."
-
-    # Escape single quotes for the remote shell command.
-    $quotedRemoteDir = $RemoteDir.Replace("'", "'\''")
-    $remoteCommand = "mkdir -p '$quotedRemoteDir'"
-
-    & $ssh -p $RemotePort $HostTarget $remoteCommand
-
-    if ($LASTEXITCODE -ne 0) {
-        throw "SSH connection failed or the remote directory could not be created: $RemoteDir"
-    }
-
     $uploadedPaths = @()
-    $index = 0
 
     foreach ($file in $files) {
-        $index++
-
         $name = [IO.Path]::GetFileName($file)
 
         if ([string]::IsNullOrWhiteSpace($name)) {
@@ -272,21 +272,15 @@ done
             $remotePath = "$RemoteDir/$name"
         }
 
-        Write-Host ""
-        Write-Step "Uploading file $index of $($files.Count)"
-        Write-Host "  Source:      $file"
-        Write-Host "  Destination: ${HostTarget}:$remotePath"
-        Write-Host "  SCP transfer progress follows:"
-
-        & $scp -P $RemotePort -- $file "${HostTarget}:$remotePath"
-
-        if ($LASTEXITCODE -ne 0) {
-            throw "SCP upload failed for file: $file"
-        }
-
         $uploadedPaths += $remotePath
+    }
 
-        Write-Step "File $index of $($files.Count) uploaded successfully: ${HostTarget}:$remotePath"
+    # Require an existing directory even for a single source file.
+    $destination = $RemoteDir.TrimEnd('/') + '/'
+    Write-Step "Uploading $($files.Count) file(s) in one SCP session ..."
+    & $scp -P $RemotePort -- @files "${HostTarget}:$destination"
+    if ($LASTEXITCODE -ne 0) {
+        throw "SCP upload failed. Check the errors above and verify that $destination exists and is writable."
     }
 
     Write-Host ""

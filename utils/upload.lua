@@ -51,6 +51,8 @@ function M.run(window, pane)
       local mux_window = window:mux_window()
       local original_tab = mux_window:active_tab()
       local _, upload_pane = mux_window:spawn_tab({
+         -- An inherited SSH exec domain would replace PowerShell with ssh.exe.
+         domain = 'DefaultDomain',
          cwd = wezterm.home_dir,
          args = {
             'powershell.exe',

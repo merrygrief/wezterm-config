@@ -41,11 +41,12 @@ if platform.is_win then
          table.insert(args, '-p')
          table.insert(args, tostring(server.port))
       end
+      -- The SCP helper identifies the destination by its user@host argument.
+      local target = server.remote_address
       if server.username then
-         table.insert(args, '-l')
-         table.insert(args, server.username)
+         target = server.username .. '@' .. target
       end
-      table.insert(args, server.remote_address)
+      table.insert(args, target)
 
       table.insert(options.exec_domains, wezterm.exec_domain(server.name, function(cmd)
          cmd.args = args

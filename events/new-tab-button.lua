@@ -92,9 +92,9 @@ end
 local choices, choices_data = build_choices()
 
 M.setup = function()
-   wezterm.on('new-tab-button-click', function(window, pane, button, default_action)
-      if default_action and button == 'Left' then
-         window:perform_action(default_action, pane)
+   wezterm.on('new-tab-button-click', function(window, pane, button)
+      if button == 'Left' then
+         window:perform_action(act.SpawnTab('DefaultDomain'), pane)
       end
 
       if button == 'Right' then
