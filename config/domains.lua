@@ -19,9 +19,19 @@ if platform.is_win then
    -- remote_address may be an OpenSSH Host alias; username and port are optional.
    local servers = {
       {
-         name = 'ssh:wsl',
-         username = 'Administrator',
-         remote_address = 'localhost',
+         name = 'ssh:196',
+         username = 'root',
+         remote_address = '139.168.200.196',
+      },
+      {
+         name = 'ssh:128',
+         username = 'root',
+         remote_address = '139.168.200.128',
+      },
+      {
+         name = 'ssh:6',
+         username = 'root',
+         remote_address = '139.168.200.6',
       },
    }
 
@@ -45,13 +55,6 @@ if platform.is_win then
    end
 
    options.wsl_domains = {
-      {
-         name = 'wsl:openSUSE-fish',
-         distribution = 'openSUSE-Tumbleweed',
-         username = 'root',
-         default_cwd = '/root',
-         default_prog = { 'fish', '-l' },
-      },
       {
          name = 'wsl:openSUSE-bash',
          distribution = 'openSUSE-Tumbleweed',
