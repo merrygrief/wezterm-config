@@ -1,9 +1,11 @@
+local wezterm = require('wezterm')
 local platform = require('utils.platform')
 
 ---@type Config
 local options = {
    -- ref: https://wezfurlong.org/wezterm/config/lua/SshDomain.html
    ssh_domains = {},
+   exec_domains = {},
 
    -- ref: https://wezfurlong.org/wezterm/multiplexing.html#unix-domains
    unix_domains = {},
@@ -13,16 +15,34 @@ local options = {
 }
 
 if platform.is_win then
-   options.ssh_domains = {
+   -- Use local OpenSSH so mux-is-process-stateful can inspect its PID.
+   -- remote_address may be an OpenSSH Host alias; username and port are optional.
+   local servers = {
       {
          name = 'ssh:wsl',
          username = 'Administrator',
          remote_address = 'localhost',
-         multiplexing = 'None',
-         default_prog = { 'fish', '-l' },
-         assume_shell = 'Posix',
       },
    }
+
+   for _, server in ipairs(servers) do
+      local args = { 'ssh.exe' }
+      if server.port then
+         table.insert(args, '-p')
+         table.insert(args, tostring(server.port))
+      end
+      if server.username then
+         table.insert(args, '-l')
+         table.insert(args, server.username)
+      end
+      table.insert(args, server.remote_address)
+
+      table.insert(options.exec_domains, wezterm.exec_domain(server.name, function(cmd)
+         cmd.args = args
+         cmd.cwd = wezterm.home_dir
+         return cmd
+      end))
+   end
 
    options.wsl_domains = {
       {

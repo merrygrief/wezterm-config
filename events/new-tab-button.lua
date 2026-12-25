@@ -60,8 +60,8 @@ local function build_choices()
       idx = idx + 1
    end
 
-   -- Add SSH domains
-   for _, v in ipairs(domains.ssh_domains) do
+   -- Add OpenSSH exec domains
+   for _, v in ipairs(domains.exec_domains) do
       cells:update_segment_text('label_text', v.name)
       table.insert(choices, {
          id = tostring(idx),
